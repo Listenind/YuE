@@ -787,8 +787,8 @@ assert.ok(internals, 'test hooks are exported')
 /** 用真实字典翻译，断言文案里带的是模板替换后的结果。 */
 const realT = (key) => dictionary.dicts.zh[key] ?? key
 
-// computeSummary：当前余额 = 充值 + 赠送；今日已用取 usage.cost；剩余可用 = 当前余额
-// （余额是平台实时扣费后的值，已经扣过今天的花销，不能再减一次今日已用——1.9.0 曾把剩余算成负数）。
+// computeSummary：当前余额 = 充值 + 赠送；今日已用取 usage.cost（仅展示，不再从余额里扣）。
+// 余额是平台实时扣费后的值，已经扣过今天的花销——1.9.0 曾把「余额 − 今日已用」当剩余，会算出负数。
 const lowData = {
   ok: true,
   wallets: [{ currency: 'CNY', balance: '2.45' }],
@@ -802,7 +802,7 @@ assert.equal(lowSummary.recharge, 2.45)
 assert.equal(lowSummary.bonus, 6.4)
 assert.equal(lowSummary.balance, 8.85, 'current balance = top-up + bonus')
 assert.equal(lowSummary.spent, 24.69, 'today spent comes from usage.cost')
-assert.equal(lowSummary.remaining, 8.85, 'remaining is the balance itself — spent today is already deducted')
+assert.equal(Object.hasOwn(lowSummary, 'remaining'), false, 'there is no separate remaining field any more')
 assert.equal(lowSummary.threshold, 10)
 assert.equal(lowSummary.low, true, '8.85 is at or below the ¥10 alert line')
 assert.equal(lowSummary.spentKnown, true)
@@ -811,17 +811,16 @@ assert.equal(lowSummary.topUpUrl, 'https://platform.deepseek.com/topup')
 const highData = { ok: true, wallets: [{ currency: 'CNY', balance: '100' }], usage: { available: true, cost: 11.3 } }
 const highSummary = internals.computeSummary(highData)
 assert.equal(highSummary.balance, 100)
-assert.equal(highSummary.remaining, 100, 'a spent amount larger than nothing still leaves the full balance')
 assert.equal(highSummary.low, false, 'plenty left → no alert')
 
-// 回归：余额 ¥16.97、今日已用 ¥24.69 → 剩余就是 ¥16.97，而不是 -¥7.72。
+// 回归：余额 ¥16.97、今日已用 ¥24.69 → 余额就是 ¥16.97，而不是 -¥7.72；也不因此告警。
 const regression = internals.computeSummary({
   ok: true,
   wallets: [{ currency: 'CNY', balance: '16.97' }],
   usage: { available: true, cost: 24.69 },
 })
-assert.equal(regression.remaining, 16.97, 'spending more today than the balance must not make remaining negative')
-assert.equal(regression.low, false)
+assert.equal(regression.balance, 16.97, 'spending more today than the balance must not change the balance')
+assert.equal(regression.low, false, '¥16.97 is above the ¥10 alert line')
 
 // 边界：余额正好 ¥10 也算触发。
 const boundary = internals.computeSummary({
@@ -829,14 +828,14 @@ const boundary = internals.computeSummary({
   wallets: [{ currency: 'CNY', balance: '10' }],
   usage: { available: true, cost: 24.69 },
 })
-assert.equal(boundary.remaining, 10)
+assert.equal(boundary.balance, 10)
 assert.equal(boundary.low, true, 'exactly ¥10 still alerts')
 
-// 用量读不到：已用留空，剩余按余额算。
+// 用量读不到：已用留空，告警按余额本身判断。
 const usageMissing = internals.computeSummary({ ok: true, wallets: [{ currency: 'CNY', balance: '9' }] })
 assert.equal(usageMissing.spentKnown, false)
 assert.equal(usageMissing.spent, 0)
-assert.equal(usageMissing.remaining, 9)
+assert.equal(usageMissing.balance, 9)
 assert.equal(usageMissing.low, true)
 assert.equal(internals.computeSummary({ ok: false, reason: 'signed-out' }), undefined, 'no summary without a balance')
 
@@ -855,9 +854,9 @@ const resetAlert = () => {
 
 resetAlert()
 internals.ingestBalance(lowData)
-assert.equal(alertStore.state.visible, true, 'remaining ≤ ¥10 pops the alert')
+assert.equal(alertStore.state.visible, true, 'balance ≤ ¥10 pops the alert')
 assert.equal(alertStore.state.seq, 1)
-assert.equal(alertStore.state.summary.remaining, 8.85)
+assert.equal(alertStore.state.summary.balance, 8.85)
 
 // 同一轮里再读到低余额：不重复弹。
 internals.ingestBalance(lowData)
@@ -895,7 +894,7 @@ process.stdout.write(`sidebar    : ${sidebarText}\n`)
 assert.match(sidebarText, /余额概览/)
 assert.match(sidebarText, /当前余额 ¥8\.85/, 'shows the current balance (top-up + bonus)')
 assert.match(sidebarText, /今日已用 ≈¥24\.69/, 'shows what was spent today')
-assert.match(sidebarText, /剩余可用 ¥8\.85/, 'remaining equals the current balance')
+assert.doesNotMatch(sidebarText, /剩余可用|今日剩余|remaining/i, 'the redundant remaining row is gone')
 assert.match(sidebarText, /低于告警线/, 'flags the low state')
 
 // 正常余额：不显示告警标记。
@@ -907,7 +906,7 @@ const healthyText = textOf(sidebarEntry.component({ t: realT, wide: true }))
 process.stdout.write(`sidebar ok : ${healthyText}\n`)
 assert.match(healthyText, /当前余额 ¥100\.00/)
 assert.match(healthyText, /今日已用 ≈¥11\.30/)
-assert.match(healthyText, /剩余可用 ¥100\.00/)
+assert.doesNotMatch(healthyText, /剩余可用|今日剩余|remaining/i, 'the redundant remaining row is gone in the healthy state too')
 assert.doesNotMatch(healthyText, /低于告警线/, 'no warning when balance is healthy')
 
 // 折叠成图标栏（wide=false）时不渲染，免得挤坏图标栏。

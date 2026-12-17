@@ -18,7 +18,7 @@
 ┌────────────────────────────────────────────┐
 │ ▣ 余额明细 │ 文件 │                        │
 ├────────────────────────────────────────────┤
-│ 新版本 1.9.1                      〔更新〕 │
+│ 新版本 1.9.2                      〔更新〕 │
 │ ● 账户余额                            刷新 │
 │ ┌────────────────────────────────────────┐ │
 │ │ ¥13.75                                 │ │
@@ -57,7 +57,7 @@
 │ │ 你要为《文气通天》…        5.54M ¥0.96 │ │
 │ │ …（全部列出，不折叠）                  │ │
 │ └────────────────────────────────────────┘ │
-│ 更新于 11:39:59 · v1.9.1                   │
+│ 更新于 11:39:59 · v1.9.2                   │
 └────────────────────────────────────────────┘
 ```
 
@@ -143,17 +143,16 @@
 余额概览                    ⚠ 低于告警线
 当前余额                            ¥8.85
 今日已用                           ≈¥24.69
-剩余可用                            ¥8.85
 ```
 
-- **当前余额** = 充值钱包 + 赠送钱包（同一币种），是平台**实时扣费后**的余额；有赠送余额时，悬停可看到「充值 ¥x + 赠送 ¥y」的拆分。
-- **今日已用** = 与右侧「今日消费」同一口径（本机估算 + 平台实扣，重叠时只算一次），**仅供参考**。
-- **剩余可用** = 当前余额本身。余额已经扣过今天的消费了，**不能再减一次「今日已用」**——1.9.0 曾把它算成 `余额 − 今日已用`，会出现负数，1.9.1 已修正为直接取当前余额。
+- **当前余额** = 充值钱包 + 赠送钱包（同一币种），是平台**实时扣费后**的余额，也就是「还剩多少」；有赠送余额时，悬停可看到「充值 ¥x + 赠送 ¥y」的拆分。
+- **今日已用** = 与右侧「今日消费」同一口径（本机估算 + 平台实扣，重叠时只算一次），**仅供参考**，不再从余额里扣。
+- 1.9.0 曾把「余额 − 今日已用」当作一行「今日剩余」显示，会算出负数（余额已经扣过今天的花销）；1.9.1 改为等于当前余额，1.9.2 起**直接去掉这一行**，只保留当前余额与今日已用。
 - 点一下概览会打开右侧的「余额明细」页签；左侧栏折叠成窄条时不显示。
 
 ### 低余额告警
 
-**当前余额（剩余可用）≤ ¥10** 时弹出提醒（右上角浮层；若系统/DSH 允许，还会发一条系统通知）：
+**当前余额 ≤ ¥10** 时弹出提醒（右上角浮层；若系统/DSH 允许，还会发一条系统通知）：
 
 - 浮层写明当前余额和告警线，带「去充值」（打开 Platform 充值页）与「知道了」/「×」。
 - **一轮低余额只弹一次**：关掉后不再重复；状态记在 `localStorage` 的 `dsh-deepseek-balance-panel/alert-v1`，刷新页面或重启 DSH 也不会重新弹。
@@ -173,7 +172,7 @@
 几个实现细节：
 
 - **怎么知道去哪查**：宿主读 `~/.dsh/profiles/desktop/package.json` 里本包的依赖声明。
-  - 语义化版本（`^1.8.0` / `1.9.1`）→ 查 npm registry 的 `latest`；
+  - 语义化版本（`^1.8.0` / `1.9.2`）→ 查 npm registry 的 `latest`；
   - `github:owner/repo#ref` → 查 GitHub 上该 ref 的 `package.json`；
   - `file:plugins/…`（开发时的本地链接）→ **不提示更新**，那是作者的工作区副本。
 - **不用 DSH 的 `pluginManager.installBundle()`**：它对「已安装的同名包」直接返回 `{ok:true, value:{status:"refused", problem:"already-installed"}}`，而 `removeBundle` 又要求先停掉 profile —— 它设计上是「装新插件」，不是「升级已装」。所以更新走宿主自己的 pnpm，等价于手工 `dsh plugin add`。
@@ -223,10 +222,10 @@ DSH 会监听 profile 的 `package.json`，第一次装上一个**新名字**的
 
 ```bash
 curl http://127.0.0.1:<port>/dsh-deepseek-balance-panel/state
-# {"ok":true,"plugin":"deepseek-balance-panel","version":"1.9.1","accountService":"mounted",...}
+# {"ok":true,"plugin":"deepseek-balance-panel","version":"1.9.2","accountService":"mounted",...}
 curl 'http://127.0.0.1:<port>/dsh-deepseek-balance-panel/balance'
 curl 'http://127.0.0.1:<port>/dsh-deepseek-balance-panel/update?force=1'
-# {"ok":true,"current":"1.9.1","installed":"1.9.1","latest":"1.9.1","mode":"npm","available":false}
+# {"ok":true,"current":"1.9.2","installed":"1.9.2","latest":"1.9.2","mode":"npm","available":false}
 ```
 
 运行测试（Node 22+，不需要安装依赖）：
@@ -265,7 +264,7 @@ npm test
   "fetchedAt": 1792206138981,
   "links": { "topUpUrl": "…", "usageUrl": "…" },
   // 今日用量部分（与余额互相独立）
-  "version": "1.9.1",
+  "version": "1.9.2",
   "usage": {
     "day": "2026-11-10", "available": true, "overlap": true,
     "totalTokens": 148000000, "cacheReadTokens": 146900000,
@@ -302,7 +301,7 @@ npm test
 | `AUTO_OPEN` | `lib/client.js` | `true` | 每次页面加载后是否自动把该页开进右侧栏一次 |
 | `HISTORY_DAYS` / `HISTORY_KEEP` | `lib/client.js` | `7` / `40` | 趋势图显示几天，以及本机历史最多保留几天 |
 | `UPDATE_CHECK_MS` | `lib/client.js` | `6h` | 客户端多久问一次有没有新版本（宿主另有 10 分钟缓存） |
-| `ALERT_THRESHOLD` | `lib/client.js` | `10` | 低余额告警线：当前余额（剩余可用）≤ 该值就提醒 |
+| `ALERT_THRESHOLD` | `lib/client.js` | `10` | 低余额告警线：当前余额 ≤ 该值就提醒 |
 | `ALERT_POLL_MS` | `lib/client.js` | `30000` | 后台巡检间隔（右侧面板不可见时也生效） |
 | `ALERT_TOAST_MS` | `lib/client.js` | `20000` | 低余额弹窗自动消失的时长 |
 | `PRICE_TABLE` | `index.js` | 官方价目 | 各模型每百万 token 的空闲/高峰单价 |
