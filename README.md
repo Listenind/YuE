@@ -247,7 +247,7 @@ npm test
 | `lib/client.js` | Client 半边（浏览器 bundle）：tab 类型、正文、标题、引导入口 |
 | `cordis.patch.yml` | bundle 的 patch 层，把本包的 Loader 条目插进组合树 |
 | `scripts/install.mjs` | 幂等安装脚本 |
-| `scripts/verify.mjs` | 发布前自检（55 项：契约、产物、语法、测试、泄密） |
+| `scripts/verify.mjs` | 发布前自检（82 项：契约、产物、语法、测试、泄密） |
 | `PUBLISHING.md` | 发布 / 让别人一行装的步骤与三条硬约束 |
 | `tests/client.test.mjs` | 客户端半边冒烟测试（假 React + 假浏览器） |
 | `tests/host.test.mjs` | 宿主路由端到端测试（假 webServer + 假账号，真读投影缓存） |

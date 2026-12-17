@@ -124,12 +124,25 @@ for (const suite of ['tests/client.test.mjs', 'tests/host.test.mjs']) {
 /* --------------------------------------------------------------- 泄露/残留 -- */
 
 process.stdout.write('\nhygiene\n')
-const shipped = ['index.js', 'lib/client.js', 'README.md', 'package.json', 'cordis.patch.yml', 'scripts/install.mjs']
+const shipped = [
+  'index.js',
+  'lib/client.js',
+  'README.md',
+  'PUBLISHING.md',
+  'package.json',
+  'cordis.patch.yml',
+  'scripts/install.mjs',
+  'tests/client.test.mjs',
+  'tests/host.test.mjs',
+]
 for (const file of shipped) {
   const text = readFileSync(join(ROOT, file), 'utf8')
   check(!/C:\\\\Users\\\\[^\\s"']+/i.test(text) && !/C:\\Users\\/.test(text), `${file} has no absolute user path`)
+  // 盘符绝对路径（D:\Programs\…）：发布包里不应该出现作者机器的目录结构。允许 URL 里的 `://`。
+  check(!/(?<![\w/:])[A-Za-z]:[\\/][A-Za-z0-9_\u4e00-\u9fff]/.test(text), `${file} has no drive-letter local path`)
   check(!/\bsk-[A-Za-z0-9]{16,}\b/.test(text), `${file} has no API key literal`)
   check(!/\b\d{6,}@qq\.com\b/.test(text), `${file} has no personal contact`)
+  check(!/npm_[A-Za-z0-9]{20,}/.test(text) && !/_authToken/.test(text), `${file} has no npm token`)
 }
 check(!existsSync(join(ROOT, 'node_modules')), 'no node_modules directory committed')
 check(!existsSync(join(ROOT, '.tmp')), 'no .tmp directory committed')

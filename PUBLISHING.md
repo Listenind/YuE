@@ -24,7 +24,7 @@ github:Listenind/YuE#main
 node scripts/verify.mjs
 ```
 
-55 项检查：元数据、生命周期脚本、产物、bundle 契约、客户端注册、语法、两套测试、以及「别把自己的盘符路径 / API Key / 私人邮箱漏进产物」。
+82 项检查：元数据、生命周期脚本、产物、bundle 契约、客户端注册、语法、两套测试、以及「别把自己的盘符路径 / API Key / 私人邮箱漏进产物」。
 
 ---
 
@@ -46,10 +46,10 @@ gh repo create Listenind/YuE --public --source . --push
 本地仓库已经初始化并提交好了，只差一个远端：
 
 ```powershell
-cd "D:\Programs\DSH Desktop 插件开发\plugins\dsh-deepseek-balance-panel"
+cd <仓库目录>
 git remote add origin https://github.com/Listenind/YuE.git
 git push -u origin main
-git push origin --tags
+git push --tags
 ```
 
 ## 3. 发布后自己验一遍（别相信"应该能装"）
@@ -82,7 +82,7 @@ npm login --registry=https://registry.npmjs.org     # 浏览器登录，或 npm 
 npm publish --access public --registry=https://registry.npmjs.org
 ```
 
-发布前先跑 `node scripts/verify.mjs`（55 项）。`files` 白名单已经把产物列全，`README` / `LICENSE` 由 npm 自动带上。
+发布前先跑 `node scripts/verify.mjs`（82 项）。`files` 白名单已经把产物列全，`README` / `LICENSE` 由 npm 自动带上。
 
 发布后别人就能：
 
@@ -115,7 +115,7 @@ dsh plugin --profile desktop add dsh-deepseek-balance-panel
 
 ```powershell
 # 改完代码后
-node scripts/verify.mjs          # 必须 55/55
+node scripts/verify.mjs          # 必须 82/82
 git add -A
 git commit -m "feat: ..."
 git tag v1.5.1                   # 跟 package.json 的 version 对齐
