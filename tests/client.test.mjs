@@ -787,21 +787,22 @@ assert.ok(internals, 'test hooks are exported')
 /** 用真实字典翻译，断言文案里带的是模板替换后的结果。 */
 const realT = (key) => dictionary.dicts.zh[key] ?? key
 
-// computeSummary：当前余额 = 充值 + 赠送；今日已用取 usage.cost；今日剩余 = 余额 − 已用。
+// computeSummary：当前余额 = 充值 + 赠送；今日已用取 usage.cost；剩余可用 = 当前余额
+// （余额是平台实时扣费后的值，已经扣过今天的花销，不能再减一次今日已用——1.9.0 曾把剩余算成负数）。
 const lowData = {
   ok: true,
-  wallets: [{ currency: 'CNY', balance: '13.75' }],
+  wallets: [{ currency: 'CNY', balance: '2.45' }],
   bonusWallets: [{ currency: 'CNY', balance: '6.40' }],
-  usage: { available: true, cost: 11.3, currency: 'CNY' },
+  usage: { available: true, cost: 24.69, currency: 'CNY' },
   links: { topUpUrl: 'https://platform.deepseek.com/topup' },
 }
 const lowSummary = internals.computeSummary(lowData)
 assert.equal(lowSummary.currency, 'CNY')
-assert.equal(lowSummary.recharge, 13.75)
+assert.equal(lowSummary.recharge, 2.45)
 assert.equal(lowSummary.bonus, 6.4)
-assert.equal(lowSummary.balance, 20.15, 'current balance = top-up + bonus')
-assert.equal(lowSummary.spent, 11.3, 'today spent comes from usage.cost')
-assert.equal(lowSummary.remaining, 8.85, 'remaining = balance − spent today')
+assert.equal(lowSummary.balance, 8.85, 'current balance = top-up + bonus')
+assert.equal(lowSummary.spent, 24.69, 'today spent comes from usage.cost')
+assert.equal(lowSummary.remaining, 8.85, 'remaining is the balance itself — spent today is already deducted')
 assert.equal(lowSummary.threshold, 10)
 assert.equal(lowSummary.low, true, '8.85 is at or below the ¥10 alert line')
 assert.equal(lowSummary.spentKnown, true)
@@ -810,14 +811,23 @@ assert.equal(lowSummary.topUpUrl, 'https://platform.deepseek.com/topup')
 const highData = { ok: true, wallets: [{ currency: 'CNY', balance: '100' }], usage: { available: true, cost: 11.3 } }
 const highSummary = internals.computeSummary(highData)
 assert.equal(highSummary.balance, 100)
-assert.equal(highSummary.remaining, 88.7)
+assert.equal(highSummary.remaining, 100, 'a spent amount larger than nothing still leaves the full balance')
 assert.equal(highSummary.low, false, 'plenty left → no alert')
 
-// 边界：剩余正好 ¥10 也算触发。
+// 回归：余额 ¥16.97、今日已用 ¥24.69 → 剩余就是 ¥16.97，而不是 -¥7.72。
+const regression = internals.computeSummary({
+  ok: true,
+  wallets: [{ currency: 'CNY', balance: '16.97' }],
+  usage: { available: true, cost: 24.69 },
+})
+assert.equal(regression.remaining, 16.97, 'spending more today than the balance must not make remaining negative')
+assert.equal(regression.low, false)
+
+// 边界：余额正好 ¥10 也算触发。
 const boundary = internals.computeSummary({
   ok: true,
-  wallets: [{ currency: 'CNY', balance: '21.30' }],
-  usage: { available: true, cost: 11.3 },
+  wallets: [{ currency: 'CNY', balance: '10' }],
+  usage: { available: true, cost: 24.69 },
 })
 assert.equal(boundary.remaining, 10)
 assert.equal(boundary.low, true, 'exactly ¥10 still alerts')
@@ -883,9 +893,9 @@ effectList = []
 const sidebarText = textOf(sidebarEntry.component({ t: realT, wide: true }))
 process.stdout.write(`sidebar    : ${sidebarText}\n`)
 assert.match(sidebarText, /余额概览/)
-assert.match(sidebarText, /当前余额 ¥20\.15/, 'shows the current balance (top-up + bonus)')
-assert.match(sidebarText, /今日已用 ≈¥11\.30/, 'shows what was spent today')
-assert.match(sidebarText, /今日剩余 ≈¥8\.85/, 'shows what is left today')
+assert.match(sidebarText, /当前余额 ¥8\.85/, 'shows the current balance (top-up + bonus)')
+assert.match(sidebarText, /今日已用 ≈¥24\.69/, 'shows what was spent today')
+assert.match(sidebarText, /剩余可用 ¥8\.85/, 'remaining equals the current balance')
 assert.match(sidebarText, /低于告警线/, 'flags the low state')
 
 // 正常余额：不显示告警标记。
@@ -897,7 +907,7 @@ const healthyText = textOf(sidebarEntry.component({ t: realT, wide: true }))
 process.stdout.write(`sidebar ok : ${healthyText}\n`)
 assert.match(healthyText, /当前余额 ¥100\.00/)
 assert.match(healthyText, /今日已用 ≈¥11\.30/)
-assert.match(healthyText, /今日剩余 ≈¥88\.70/)
+assert.match(healthyText, /剩余可用 ¥100\.00/)
 assert.doesNotMatch(healthyText, /低于告警线/, 'no warning when balance is healthy')
 
 // 折叠成图标栏（wide=false）时不渲染，免得挤坏图标栏。
@@ -916,7 +926,7 @@ effectList = []
 const toastText = textOf(overlayEntry.component({ t: realT }))
 process.stdout.write(`toast      : ${toastText}\n`)
 assert.match(toastText, /余额不足提醒/)
-assert.match(toastText, /今日剩余 ≈¥8\.85，已低于告警线 ¥10\.00，请及时充值。/, 'the toast states the remaining amount and threshold')
+assert.match(toastText, /当前余额 ¥8\.85，已低于告警线 ¥10\.00，请及时充值。/, 'the toast states the current balance and threshold')
 assert.match(toastText, /去充值/, 'offers a top-up link when the host provides one')
 assert.match(toastText, /知道了/)
 

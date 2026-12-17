@@ -1,6 +1,6 @@
 {
   "name": "dsh-deepseek-balance-panel",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "DSH 插件：余额明细（余额、今日用量、来源与会话细分）+ 左侧栏余额概览 + 低余额（≤¥10）提醒。",
   "type": "module",
   "main": "index.js",
