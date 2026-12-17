@@ -780,4 +780,166 @@ const versionText = textOf(
 process.stdout.write(`version    : ${versionText.slice(-60)}\n`)
 assert.match(versionText, /v1\.8\.1/, 'the footer shows the running version')
 
+/* ------------------------------------------------------ 今日小结 / 低余额告警 -- */
+
+const internals = mod.__test
+assert.ok(internals, 'test hooks are exported')
+/** 用真实字典翻译，断言文案里带的是模板替换后的结果。 */
+const realT = (key) => dictionary.dicts.zh[key] ?? key
+
+// computeSummary：当前余额 = 充值 + 赠送；今日已用取 usage.cost；今日剩余 = 余额 − 已用。
+const lowData = {
+  ok: true,
+  wallets: [{ currency: 'CNY', balance: '13.75' }],
+  bonusWallets: [{ currency: 'CNY', balance: '6.40' }],
+  usage: { available: true, cost: 11.3, currency: 'CNY' },
+  links: { topUpUrl: 'https://platform.deepseek.com/topup' },
+}
+const lowSummary = internals.computeSummary(lowData)
+assert.equal(lowSummary.currency, 'CNY')
+assert.equal(lowSummary.recharge, 13.75)
+assert.equal(lowSummary.bonus, 6.4)
+assert.equal(lowSummary.balance, 20.15, 'current balance = top-up + bonus')
+assert.equal(lowSummary.spent, 11.3, 'today spent comes from usage.cost')
+assert.equal(lowSummary.remaining, 8.85, 'remaining = balance − spent today')
+assert.equal(lowSummary.threshold, 10)
+assert.equal(lowSummary.low, true, '8.85 is at or below the ¥10 alert line')
+assert.equal(lowSummary.spentKnown, true)
+assert.equal(lowSummary.topUpUrl, 'https://platform.deepseek.com/topup')
+
+const highData = { ok: true, wallets: [{ currency: 'CNY', balance: '100' }], usage: { available: true, cost: 11.3 } }
+const highSummary = internals.computeSummary(highData)
+assert.equal(highSummary.balance, 100)
+assert.equal(highSummary.remaining, 88.7)
+assert.equal(highSummary.low, false, 'plenty left → no alert')
+
+// 边界：剩余正好 ¥10 也算触发。
+const boundary = internals.computeSummary({
+  ok: true,
+  wallets: [{ currency: 'CNY', balance: '21.30' }],
+  usage: { available: true, cost: 11.3 },
+})
+assert.equal(boundary.remaining, 10)
+assert.equal(boundary.low, true, 'exactly ¥10 still alerts')
+
+// 用量读不到：已用留空，剩余按余额算。
+const usageMissing = internals.computeSummary({ ok: true, wallets: [{ currency: 'CNY', balance: '9' }] })
+assert.equal(usageMissing.spentKnown, false)
+assert.equal(usageMissing.spent, 0)
+assert.equal(usageMissing.remaining, 9)
+assert.equal(usageMissing.low, true)
+assert.equal(internals.computeSummary({ ok: false, reason: 'signed-out' }), undefined, 'no summary without a balance')
+
+// 金额格式：≈ 前缀、负数、告警线。
+assert.equal(internals.moneyOf(8.85, '¥', true), '≈¥8.85')
+assert.equal(internals.moneyOf(10, '¥'), '¥10.00')
+assert.equal(internals.moneyOf(-1.2, '¥'), '-¥1.20')
+assert.equal(internals.moneyOf(-1.2, '¥', true), '-¥1.20')
+
+// ---- 告警状态机 ----
+const alertStore = internals.alertStore
+const resetAlert = () => {
+  internals.setAlertArmed(true)
+  alertStore.update({ visible: false, seq: 0, summary: undefined })
+}
+
+resetAlert()
+internals.ingestBalance(lowData)
+assert.equal(alertStore.state.visible, true, 'remaining ≤ ¥10 pops the alert')
+assert.equal(alertStore.state.seq, 1)
+assert.equal(alertStore.state.summary.remaining, 8.85)
+
+// 同一轮里再读到低余额：不重复弹。
+internals.ingestBalance(lowData)
+assert.equal(alertStore.state.seq, 1, 'the same low episode does not pop repeatedly')
+assert.equal(JSON.parse(window.localStorage.getItem(internals.ALERT_STORAGE_KEY)).armed, false, 'disarmed until recovery')
+
+alertStore.dismiss()
+assert.equal(alertStore.state.visible, false, 'dismiss closes the toast')
+internals.ingestBalance(lowData)
+assert.equal(alertStore.state.visible, false, 'dismissed episode stays quiet')
+
+// 余额回到告警线上方 → 重新武装；下一轮跌破再弹。
+internals.ingestBalance(highData)
+assert.equal(alertStore.state.summary.low, false)
+assert.equal(JSON.parse(window.localStorage.getItem(internals.ALERT_STORAGE_KEY)).armed, true, 're-armed after recovering')
+internals.ingestBalance(lowData)
+assert.equal(alertStore.state.visible, true, 'a new dip after recovery alerts again')
+assert.equal(alertStore.state.seq, 2)
+alertStore.dismiss()
+
+// ---- 左侧栏底部概览（账户上方）----
+const sidebarEntry = slotRegistrations.get('sidebar.footer.action|undefined')
+assert.ok(sidebarEntry, 'the sidebar footer summary is registered')
+assert.equal(sidebarEntry.options.id, 'dsh-deepseek-balance-panel')
+assert.equal(sidebarEntry.options.order, 40, 'sits right above the account area, after update-preflight (30)')
+
+internals.setAlertArmed(true)
+alertStore.update({ visible: false, seq: 0, summary: undefined })
+internals.ingestBalance(lowData)
+alertStore.dismiss()
+seedStates = []
+effectList = []
+const sidebarText = textOf(sidebarEntry.component({ t: realT, wide: true }))
+process.stdout.write(`sidebar    : ${sidebarText}\n`)
+assert.match(sidebarText, /余额概览/)
+assert.match(sidebarText, /当前余额 ¥20\.15/, 'shows the current balance (top-up + bonus)')
+assert.match(sidebarText, /今日已用 ≈¥11\.30/, 'shows what was spent today')
+assert.match(sidebarText, /今日剩余 ≈¥8\.85/, 'shows what is left today')
+assert.match(sidebarText, /低于告警线/, 'flags the low state')
+
+// 正常余额：不显示告警标记。
+internals.setAlertArmed(true)
+internals.ingestBalance(highData)
+alertStore.dismiss()
+seedStates = []
+const healthyText = textOf(sidebarEntry.component({ t: realT, wide: true }))
+process.stdout.write(`sidebar ok : ${healthyText}\n`)
+assert.match(healthyText, /当前余额 ¥100\.00/)
+assert.match(healthyText, /今日已用 ≈¥11\.30/)
+assert.match(healthyText, /今日剩余 ≈¥88\.70/)
+assert.doesNotMatch(healthyText, /低于告警线/, 'no warning when balance is healthy')
+
+// 折叠成图标栏（wide=false）时不渲染，免得挤坏图标栏。
+seedStates = []
+assert.equal(sidebarEntry.component({ t: realT, wide: false }), null, 'hidden in the collapsed rail')
+
+// ---- 低余额弹窗（shell.overlay）----
+const overlayEntry = slotRegistrations.get('shell.overlay|undefined')
+assert.ok(overlayEntry, 'the low-balance toast is registered on shell.overlay')
+assert.equal(overlayEntry.options.id, 'dsh-deepseek-balance-panel/low-balance')
+
+resetAlert()
+internals.ingestBalance(lowData)
+seedStates = []
+effectList = []
+const toastText = textOf(overlayEntry.component({ t: realT }))
+process.stdout.write(`toast      : ${toastText}\n`)
+assert.match(toastText, /余额不足提醒/)
+assert.match(toastText, /今日剩余 ≈¥8\.85，已低于告警线 ¥10\.00，请及时充值。/, 'the toast states the remaining amount and threshold')
+assert.match(toastText, /去充值/, 'offers a top-up link when the host provides one')
+assert.match(toastText, /知道了/)
+
+// 关掉后不再渲染。
+alertStore.dismiss()
+seedStates = []
+assert.equal(textOf(overlayEntry.component({ t: realT })), '', 'dismiss hides the toast')
+
+// 系统通知：有权限时顺带弹一条（没有 Notification 的环境静默跳过）。
+const sent = []
+const originalNotification = globalThis.window.Notification
+globalThis.window.Notification = class FakeNotification {
+  static permission = 'granted'
+  constructor(title, options) {
+    sent.push({ title, options })
+  }
+  close() {}
+}
+resetAlert()
+internals.ingestBalance(lowData)
+assert.equal(sent.length, 1, 'a native notification is attempted once per episode')
+assert.equal(typeof sent[0].options.body, 'string', 'the native notification carries a body')
+assert.ok(sent[0].options.body.length > 0)
+globalThis.window.Notification = originalNotification
+
 process.stdout.write('\nall client-half assertions passed\n')
